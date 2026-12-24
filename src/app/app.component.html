@@ -1,0 +1,292 @@
+<a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+<div class="shell">
+  <div class="visually-hidden" aria-live="polite" aria-atomic="true">
+    {{ liveAnnouncement() }}
+  </div>
+
+  <main id="main-content" class="layout" tabindex="-1">
+    <section class="overview" aria-labelledby="page-title">
+      <p class="kicker mono">account-checker · node + mongodb</p>
+
+      <h1 id="page-title" class="title">Username &amp; Email Checker</h1>
+
+      <p class="lead">
+        Checks whether a username or email is already registered before signup. Unique MongoDB
+        indexes prevent two concurrent requests from claiming the same name, without caching user
+        lists in Node.js memory.
+      </p>
+
+      <dl class="spec-list">
+        <div class="spec-row">
+          <dt>Lookup</dt>
+          <dd>Case-insensitive unique index on <code>usernameNormalized</code> and <code>email</code></dd>
+        </div>
+        <div class="spec-row">
+          <dt>Concurrency</dt>
+          <dd>Atomic write; duplicate races return <span class="mono">409 Conflict</span></dd>
+        </div>
+        <div class="spec-row">
+          <dt>Memory</dt>
+          <dd>No in-memory user store; bounded pool and rate-limit map</dd>
+        </div>
+      </dl>
+
+      <div class="metrics-bar mono" aria-label="Live metrics">
+        <div class="metric-cell">
+          <span class="metric-key">ACCOUNTS</span>
+          <span class="metric-num">
+            @if (stats(); as s) { {{ s.estimatedAccounts }} } @else { — }
+          </span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-key">HEAP</span>
+          <span class="metric-num">
+            @if (stats(); as s) { {{ s.memory.heapUsedMB }} MB } @else { — }
+          </span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-key">LAST CHECK</span>
+          <span class="metric-num">
+            @if (lastCheckMs() !== null) { {{ lastCheckMs() }} ms } @else { — }
+          </span>
+        </div>
+        <div class="metric-cell">
+          <span class="metric-key">STATUS</span>
+          <span
+            class="metric-state"
+            [class.state-ok]="pipelineStage() === 'ready' || pipelineStage() === 'created'"
+            [class.state-err]="pipelineStage() === 'conflict'"
+          >
+            @switch (pipelineStage()) {
+              @case ('checking') { checking }
+              @case ('ready') { available }
+              @case ('created') { saved }
+              @case ('conflict') { taken }
+              @default { idle }
+            }
+          </span>
+        </div>
+      </div>
+    </section>
+
+    <section class="form-card" aria-labelledby="signup-heading">
+      <div class="form-head">
+        <h2 id="signup-heading">Create an account</h2>
+        <p>Availability runs automatically as you type.</p>
+      </div>
+
+      <form
+        [formGroup]="signupForm"
+        (ngSubmit)="onSubmit()"
+        method="post"
+        novalidate
+        aria-labelledby="signup-heading"
+      >
+        <div class="field">
+          <div class="field-top">
+            <label for="username">Username</label>
+
+            @switch (usernameCheck().status) {
+              @case ('checking') {
+                <span class="inline-status mono is-muted">checking...</span>
+              }
+              @case ('available') {
+                <span class="inline-status mono is-ok">
+                  <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 8.5 6.5 12 13 4.5" />
+                  </svg>
+                  available · {{ usernameCheck().tookMs }} ms
+                </span>
+              }
+              @case ('taken') {
+                <span class="inline-status mono is-err">
+                  <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M4 4l8 8M12 4l-8 8" />
+                  </svg>
+                  taken
+                  @if (usernameCheck().tookMs !== null) { · {{ usernameCheck().tookMs }} ms }
+                </span>
+              }
+              @case ('error') {
+                <span class="inline-status mono is-muted">server offline</span>
+              }
+            }
+          </div>
+
+          <span id="username-hint" class="hint">
+            3–30 characters: letters, numbers, "_", ".", or "-"
+          </span>
+
+          <input
+            #usernameInput
+            id="username"
+            name="username"
+            type="text"
+            placeholder="anurag_dev"
+            formControlName="username"
+            autocomplete="username"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="next"
+            required
+            [class.is-invalid]="isUsernameInvalid()"
+            [attr.aria-invalid]="isUsernameInvalid() ? 'true' : 'false'"
+            [attr.aria-describedby]="usernameDescribedBy()"
+            (blur)="onUsernameBlur()"
+          />
+
+          @if (hasClientUsernameError() || serverConflict().field === 'username') {
+            <p id="username-error" class="field-error">
+              <svg role="img" aria-label="Error" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="8" cy="8" r="6" />
+                <path d="M8 5v3.5M8 11h.01" />
+              </svg>
+              <span>{{ getUsernameErrorText() }}</span>
+            </p>
+          }
+        </div>
+
+        <div class="field">
+          <div class="field-top">
+            <label for="email">Email address</label>
+
+            @switch (emailCheck().status) {
+              @case ('checking') {
+                <span class="inline-status mono is-muted">checking...</span>
+              }
+              @case ('available') {
+                <span class="inline-status mono is-ok">
+                  <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="3 8.5 6.5 12 13 4.5" />
+                  </svg>
+                  available · {{ emailCheck().tookMs }} ms
+                </span>
+              }
+              @case ('taken') {
+                <span class="inline-status mono is-err">
+                  <svg aria-hidden="true" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M4 4l8 8M12 4l-8 8" />
+                  </svg>
+                  taken
+                  @if (emailCheck().tookMs !== null) { · {{ emailCheck().tookMs }} ms }
+                </span>
+              }
+              @case ('error') {
+                <span class="inline-status mono is-muted">server offline</span>
+              }
+            }
+          </div>
+
+          <span id="email-hint" class="hint">
+            Stored in lowercase (e.g. name&#64;example.com)
+          </span>
+
+          <input
+            #emailInput
+            id="email"
+            name="email"
+            type="email"
+            placeholder="name&#64;example.com"
+            formControlName="email"
+            autocomplete="email"
+            spellcheck="false"
+            enterkeyhint="next"
+            required
+            [class.is-invalid]="isEmailInvalid()"
+            [attr.aria-invalid]="isEmailInvalid() ? 'true' : 'false'"
+            [attr.aria-describedby]="emailDescribedBy()"
+            (blur)="onEmailBlur()"
+          />
+
+          @if (hasClientEmailError() || serverConflict().field === 'email') {
+            <p id="email-error" class="field-error">
+              <svg role="img" aria-label="Error" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="8" cy="8" r="6" />
+                <path d="M8 5v3.5M8 11h.01" />
+              </svg>
+              <span>{{ getEmailErrorText() }}</span>
+            </p>
+          }
+        </div>
+
+        <div class="field">
+          <div class="field-top">
+            <label for="password">Password</label>
+          </div>
+
+          <span id="password-hint" class="hint">Minimum 8 characters</span>
+
+          <div class="pw-control">
+            <input
+              #passwordInput
+              id="password"
+              name="password"
+              [type]="showPassword() ? 'text' : 'password'"
+              placeholder="At least 8 characters"
+              formControlName="password"
+              autocomplete="new-password"
+              enterkeyhint="done"
+              required
+              [class.is-invalid]="hasClientPasswordError()"
+              [attr.aria-invalid]="hasClientPasswordError() ? 'true' : 'false'"
+              [attr.aria-describedby]="passwordDescribedBy()"
+              (blur)="onPasswordBlur()"
+            />
+            <button
+              type="button"
+              class="pw-toggle"
+              [attr.aria-pressed]="showPassword() ? 'true' : 'false'"
+              [attr.aria-label]="showPassword() ? 'Hide password' : 'Show password'"
+              aria-describedby="password-toggle-warning"
+              (click)="togglePasswordVisibility()"
+            >
+              {{ showPassword() ? 'Hide' : 'Show' }}
+            </button>
+          </div>
+          <span id="password-toggle-warning" class="visually-hidden">
+            Warning: showing your password will display it on screen.
+          </span>
+
+          @if (hasClientPasswordError()) {
+            <p id="password-error" class="field-error">
+              <svg role="img" aria-label="Error" viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="8" cy="8" r="6" />
+                <path d="M8 5v3.5M8 11h.01" />
+              </svg>
+              <span>{{ getPasswordErrorText() }}</span>
+            </p>
+          }
+        </div>
+
+        <button type="submit" class="btn-primary" [disabled]="isSubmitting()">
+          {{ isSubmitting() ? 'Saving...' : 'Create account' }}
+        </button>
+
+        @if (submitResult(); as created) {
+          <div class="notice notice-ok" role="status">
+            <strong>Account created</strong>
+            <p>
+              <code>{{ created.user.username }}</code> ({{ created.user.email }}) saved in
+              <span class="mono">{{ created.tookMs }} ms</span>.
+            </p>
+          </div>
+        }
+
+        @if (submitError()) {
+          <div class="notice notice-err" role="alert">
+            <strong>Could not create account</strong>
+            <p>{{ submitError() }}</p>
+          </div>
+        }
+      </form>
+    </section>
+  </main>
+
+  <footer class="foot mono">
+    <span>api: localhost:5000</span>
+    <span>collection: accounts</span>
+    <span>hash: scrypt</span>
+  </footer>
+</div>
